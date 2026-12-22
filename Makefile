@@ -1,16 +1,23 @@
-# This enables a shortcut to run a single test from below ./ztests, e.g.:
-#  make TEST=TestSPQ/ztests/sqlite/select1/q0
+SUPER_DIR = $(CURDIR)/../super
+
+# The test runner in the super repo, which cargo builds if needed. Despite its
+# name, "--runtime go" means to run each test with the --super binary. The empty
+# skip list replaces the one for super's own tests.
+RUN_ZTESTS = cd $(SUPER_DIR) && cargo run --quiet --release -p xtask -- \
+	ztest --tree $(CURDIR) --runtime go --super target/release/super --skip-list /dev/null
+
+# This enables a shortcut to run only the tests with TEST in their path, e.g.:
+#  make TEST=select1/ztests-1/q0.yaml
 ifneq "$(TEST)" ""
 test-one: test-run
 endif
 
 test-sqllogic:
 	@failed=""; \
-	ZTEST_PATH="$(CURDIR)/../super/target/release" go test . -timeout 6h -count=1 -run TestSPQ/ztests/sqlite/select[1-5] || failed="$${failed}\nsqlite-select"; \
-	ZTEST_PATH="$(CURDIR)/../super/target/release" go test . -timeout 6h -count=1 -run TestSPQ/ztests/sqlite/random/aggregates || failed="$${failed}\nsqlite-random-aggregates"; \
-	ZTEST_PATH="$(CURDIR)/../super/target/release" go test . -timeout 6h -count=1 -run TestSPQ/ztests/sqlite/random/expr || failed="$${failed}\nsqlite-random-expr"; \
-	ZTEST_PATH="$(CURDIR)/../super/target/release" go test . -timeout 6h -count=1 -run TestSPQ/ztests/sqlite/random/groupby || failed="$${failed}\nsqlite-random-groupby"; \
-	ZTEST_PATH="$(CURDIR)/../super/target/release" go test . -timeout 6h -count=1 -run TestSPQ/ztests/sqlite/random/select || failed="$${failed}\nsqlite-random-select"; \
+	for set in sqlite/select random/aggregates random/expr random/groupby random/select; do \
+		echo "Running $$set tests"; \
+		($(RUN_ZTESTS) $$set) || failed="$${failed}\n$$set"; \
+	done; \
 	if [ -n "$$failed" ]; then \
 		echo "\nFailed test sets:\n=================$${failed}\n"; \
 		exit 1; \
@@ -19,4 +26,4 @@ test-sqllogic:
 	fi
 
 test-run:
-	@ZTEST_PATH="$(CURDIR)/../super/target/release" go test . -timeout 6h -count=1 -run $(TEST)
+	@$(RUN_ZTESTS) '$(TEST)'
