@@ -113,10 +113,18 @@ jobs:
           path: sqllogic-ztests
       - uses: actions/setup-go@v5
         with:
-          go-version-file: super/go.mod
-          cache-dependency-path: |
-            super/go.sum
-            sqllogic-ztests/go.sum
+          go-version-file: sqllogic-ztests/go.mod
+          cache-dependency-path: sqllogic-ztests/go.sum
+      # As in super's own CI.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: super
+          shared-key: super
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: |
           patch -d super -p1 < sqllogic-ztests/super.patch
           make -C super build
@@ -155,7 +163,7 @@ jobs:
         run: |
           cd sqllogic-ztests
           set +e
-          ZTEST_PATH="$(pwd)/../super/dist" go test . -timeout 6h -count=1 -run "${{ matrix.test.pattern }}" 2>&1 | tee test-output.log
+          ZTEST_PATH="$(pwd)/../super/target/release" go test . -timeout 6h -count=1 -run "${{ matrix.test.pattern }}" 2>&1 | tee test-output.log
           go_test_status=${PIPESTATUS[0]}
           set -e
           echo "go_test_status=$go_test_status" | tee -a test-output.log

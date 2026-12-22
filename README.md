@@ -1,7 +1,7 @@
 # sqllogic-ztests
 
 This repository is a collection of
-[ztests](https://github.com/superdb/super/blob/main/ztest/ztest.go)
+[ztests](https://github.com/superdb/super/blob/go-final/ztest/ztest.go)
 that contain queries derived from
 [sqllogictest](https://sqlite.org/sqllogictest/doc/trunk/about.wiki)
 scripts. They're intended primarily for use as
@@ -28,7 +28,8 @@ make test-sqllogic
 ```
 
 That will run all sqllogictests below `ztests/` using the last built binary at
-`dist/super` in your super repo checkout.
+`target/release/super` in your super repo checkout. (`super` is built with Rust,
+but the program that runs the tests is written in Go, so you'll need both.)
 
 You can also run just a single sqllogic ztest, e.g.:
 
