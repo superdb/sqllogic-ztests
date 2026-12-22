@@ -1,25 +1,24 @@
-diff --git a/sio/csvio/writer.go b/sio/csvio/writer.go
-index 3a41974..dfccf75 100644
---- a/sio/csvio/writer.go
-+++ b/sio/csvio/writer.go
-@@ -41,7 +41,7 @@ func NewWriter(w io.WriteCloser, opts WriterOpts) *Writer {
- 		writer:    w,
- 		encoder:   encoder,
- 		flattener: expr.NewFlattener(super.NewContext()),
--		header:    !opts.NoHeader,
-+		header:    false,
- 		types:     make(map[int]struct{}),
- 	}
- }
-@@ -100,7 +100,10 @@ func (w *Writer) Write(rec super.Value) error {
- 			// We want "" instead of "0x" for a zero-length value.
- 		case id == super.IDString:
- 			s = string(val.Bytes())
--		case id == super.IDNull || id == super.IDMissing:
-+		case id == super.IDNull:
-+			// NULL value - render as "NULL"
-+			s = "NULL"
-+		case id == super.IDMissing:
- 		case id < super.IDTypeComplex:
- 			// Avoid SUP decoration.
- 			s = sup.FormatPrimitive(val.Type(), val.Bytes())
+diff --git a/crates/superdb-sio/src/csvio/mod.rs b/crates/superdb-sio/src/csvio/mod.rs
+index a56568e..8386892 100644
+--- a/crates/superdb-sio/src/csvio/mod.rs
++++ b/crates/superdb-sio/src/csvio/mod.rs
+@@ -170,7 +170,7 @@ impl<W: Write> Writer<W> {
+         let delim = if opts.delim == '\0' { ',' } else { opts.delim };
+         Writer {
+             encoder: csv::Writer::new(w, delim),
+-            header: !opts.no_header,
++            header: false,
+             first: None,
+             line: String::new(),
+             field: String::new(),
+@@ -240,7 +240,9 @@ fn format_field(s: &mut String, v: &Value) {
+     match v {
+         Value::Bytes(b) if b.is_empty() => {}
+         Value::String(x) => s.push_str(x),
+-        Value::Null | Value::Missing => {}
++        // NULL value - render as "NULL"
++        Value::Null => s.push_str("NULL"),
++        Value::Missing => {}
+         // Integers and bools, whose SUP is their digits or name, possibly
+         // followed by a decorator.
+         Value::Uint8(_)
