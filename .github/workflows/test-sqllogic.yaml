@@ -55,35 +55,21 @@ jobs:
       matrix:
         test:
           - name: sqlite-select
-            pattern: TestSPQ/ztests/sqlite/select[1-5]
-            filter_dirs: false
+            dirs: ztests/sqlite/select{1..5}
           - name: sqlite-random-aggregates-part1
-            pattern: TestSPQ/ztests/sqlite/random/aggregates
-            filter_dirs: true
-            dir_range: "0-64"
+            dirs: ztests/sqlite/random/aggregates/slt_good_{0..64}
           - name: sqlite-random-aggregates-part2
-            pattern: TestSPQ/ztests/sqlite/random/aggregates
-            filter_dirs: true
-            dir_range: "65-129"
+            dirs: ztests/sqlite/random/aggregates/slt_good_{65..129}
           - name: sqlite-random-expr-part1
-            pattern: TestSPQ/ztests/sqlite/random/expr
-            filter_dirs: true
-            dir_range: "0-59"
+            dirs: ztests/sqlite/random/expr/slt_good_{0..59}
           - name: sqlite-random-expr-part2
-            pattern: TestSPQ/ztests/sqlite/random/expr
-            filter_dirs: true
-            dir_range: "60-119"
+            dirs: ztests/sqlite/random/expr/slt_good_{60..119}
           - name: sqlite-random-groupby
-            pattern: TestSPQ/ztests/sqlite/random/groupby
-            filter_dirs: false
+            dirs: ztests/sqlite/random/groupby
           - name: sqlite-random-select-part1
-            pattern: TestSPQ/ztests/sqlite/random/select
-            filter_dirs: true
-            dir_range: "0-64"
+            dirs: ztests/sqlite/random/select/slt_good_{0..64}
           - name: sqlite-random-select-part2
-            pattern: TestSPQ/ztests/sqlite/random/select
-            filter_dirs: true
-            dir_range: "65-124"
+            dirs: ztests/sqlite/random/select/slt_good_{65..124}
     name: test-${{ matrix.test.name }}
     steps:
       - name: Remove unneeded tools to free up disk space
@@ -107,14 +93,23 @@ jobs:
           cd super
           git checkout ${{ needs.setup.outputs.ref }}
           git rev-parse HEAD
+      - name: List the directories with this job's tests
+        id: dirs
+        run: |
+          {
+            echo "dirs<<END"
+            printf '%s\n' ${{ matrix.test.dirs }}
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+      # Check out only this job's tests, since the runner runs all it finds.
+      # The filter excludes nothing. It replaces the default one, which fetches
+      # files on demand and takes much longer with this many.
       - name: Checkout sqllogic-ztests
         uses: actions/checkout@v5
         with:
           path: sqllogic-ztests
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: sqllogic-ztests/go.mod
-          cache-dependency-path: sqllogic-ztests/go.sum
+          filter: blob:limit=100m
+          sparse-checkout: ${{ steps.dirs.outputs.dirs }}
       # As in super's own CI.
       - name: Install Rust
         run: |
@@ -127,26 +122,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: |
           patch -d super -p1 < sqllogic-ztests/super.patch
-          make -C super build
-      - name: Filter directories for split tests
-        if: matrix.test.filter_dirs == true
-        run: |
-          cd sqllogic-ztests
-          base_dir=$(echo "${{ matrix.test.pattern }}" | sed 's/^TestSPQ\///')
-          range="${{ matrix.test.dir_range }}"
-          start=$(echo $range | cut -d- -f1)
-          end=$(echo $range | cut -d- -f2)
-
-          # Remove directories outside the range
-          for dir in $base_dir/slt_good_*; do
-            if [ -d "$dir" ]; then
-              num=$(basename "$dir" | sed 's/slt_good_//')
-              if [ "$num" -lt "$start" ] || [ "$num" -gt "$end" ]; then
-                echo "Removing $dir (outside range $start-$end)"
-                rm -rf "$dir"
-              fi
-            fi
-          done
+          cd super
+          cargo build --release -p super -p xtask
       - name: Adjust which ztest files are run
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.category != 'yaml'
         run: |
@@ -163,21 +140,27 @@ jobs:
         run: |
           cd sqllogic-ztests
           set +e
-          ZTEST_PATH="$(pwd)/../super/target/release" go test . -timeout 6h -count=1 -run "${{ matrix.test.pattern }}" 2>&1 | tee test-output.log
-          go_test_status=${PIPESTATUS[0]}
+          # Despite its name, "--runtime go" means to run each test with the
+          # --super binary. The empty skip list replaces the one for super's
+          # own tests. The progress count (e.g., "100/5130") is left out.
+          ../super/target/release/xtask ztest --tree . --runtime go \
+            --super ../super/target/release/super --skip-list /dev/null 2>&1 |
+            tr '\r' '\n' | grep -v '^[0-9]*/[0-9]* $' | tee test-output.log
+          runner_status=${PIPESTATUS[0]}
           set -e
-          echo "go_test_status=$go_test_status" | tee -a test-output.log
-          tests_ran=$(find $(echo "${{ matrix.test.pattern }}" | sed 's/^TestSPQ\///') -name \*.yaml 2>/dev/null | wc -l)
-          failure_count=$(grep "        --- FAIL" test-output.log | sed 's/.*FAIL: //' | sed 's/ (.*$//' | sort | uniq | wc -l)
-          # A non-zero exit from "go test" with no individual test failures
-          # means the tests didn't run to completion (e.g., a compile error or
-          # panic), so the success count calculated below would be bogus.
-          if [ $go_test_status -ne 0 ] && { [ $failure_count -eq 0 ] || grep -q "^panic: " test-output.log; }; then
-            echo "::error::go test exited with status $go_test_status before tests could run to completion (see test output above)"
+          echo "runner_status=$runner_status" | tee -a test-output.log
+          # The runner ends with, e.g., "5129 passed, 1 failed, 0 skipped by the
+          # test, 0 skipped by the skip list, of 5130 tests in 90.1s".
+          counts=$(sed -nE 's/^([0-9]+) passed, ([0-9]+) failed, .* of ([0-9]+) tests in .*/\1 \2 \3/p' test-output.log | tail -1)
+          read -r success_count failure_count tests_ran <<< "${counts:-0 0 0}"
+          # If it didn't, or if it failed without any test failures, the tests
+          # didn't run to completion. It also exits 0 if it finds no tests.
+          if [ $tests_ran -eq 0 ] || { [ $runner_status -ne 0 ] && [ $failure_count -eq 0 ]; }; then
+            echo "::error::The test runner exited with status $runner_status without running all tests (see output above)"
             exit 1
           fi
           echo "tests_ran=$tests_ran" | tee -a test-output.log
-          echo "success_count=$((tests_ran - failure_count))" | tee -a test-output.log
+          echo "success_count=$success_count" | tee -a test-output.log
           echo "failure_count=$failure_count" | tee -a test-output.log
           if [ $failure_count -gt 0 ]; then
             echo "HAS_FAILURES=true" >> $GITHUB_OUTPUT
@@ -226,8 +209,8 @@ jobs:
             test_name=$(basename "$log_dir" | sed 's/test-logs-//')
             log_file="$log_dir/test-output.log"
             if [ -f "$log_file" ] && ! grep -q "^failure_count=" "$log_file"; then
-              go_test_status=$(grep "^go_test_status=" "$log_file" | cut -f2 -d=)
-              echo "$test_name: DID NOT COMPLETE (go test exit status ${go_test_status:-unknown})"
+              runner_status=$(grep "^runner_status=" "$log_file" | cut -f2 -d=)
+              echo "$test_name: DID NOT COMPLETE (test runner exit status ${runner_status:-unknown})"
             elif [ -f "$log_file" ]; then
               tests_ran=$(grep "^tests_ran=" "$log_file" | cut -f2 -d= || echo "0")
               failure_count=$(grep "^failure_count=" "$log_file" | cut -f2 -d= || echo "0")

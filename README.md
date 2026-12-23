@@ -1,7 +1,7 @@
 # sqllogic-ztests
 
 This repository is a collection of
-[ztests](https://github.com/superdb/super/blob/go-final/ztest/ztest.go)
+[ztests](https://github.com/superdb/super/blob/main/crates/xtask/src/ztest/mod.rs)
 that contain queries derived from
 [sqllogictest](https://sqlite.org/sqllogictest/doc/trunk/about.wiki)
 scripts. They're intended primarily for use as
@@ -28,23 +28,24 @@ make test-sqllogic
 ```
 
 That will run all sqllogictests below `ztests/` using the last built binary at
-`target/release/super` in your super repo checkout. (`super` is built with Rust,
-but the program that runs the tests is written in Go, so you'll need both.)
+`target/release/super` in your super repo checkout. The tests are run with
+super's own [test runner](https://github.com/superdb/super/tree/main/crates/xtask),
+which is built from the same checkout if needed.
 
 You can also run just a single sqllogic ztest, e.g.:
 
 ```
-make TEST=TestSPQ/ztests/sqlite/select1/q0
+make TEST=select1/ztests-1/q0.yaml
 ```
 
-or groups of ztests by directory, e.g.:
+or all ztests with some text in their path, e.g.:
 
 ```
-make TEST=TestSPQ/ztests/sqlite/select[1-5]
+make TEST=sqlite/select
 ```
 
 In fact, that last one may prove handy if you want a quick "smoke test" on a
-super branch, since those ~5000 tests run in just a few minutes and provide a
+super branch, since those ~5000 tests run in a minute or two and provide a
 decent regression suite. Meanwhile, if you run 100% of the available tests
 you'll also get the 3+ million fuzz-style ztests below `sqlite/random/`,
 which do provide wider coverage but also take hours to complete.
