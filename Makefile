@@ -1,10 +1,9 @@
 SUPER_DIR = $(CURDIR)/../super
 
-# The test runner in the super repo, which cargo builds if needed. Despite its
-# name, "--runtime go" means to run each test with the --super binary. The empty
+# The test runner in the super repo, which cargo builds if needed. The empty
 # skip list replaces the one for super's own tests.
 RUN_ZTESTS = cd $(SUPER_DIR) && cargo run --quiet --release -p xtask -- \
-	ztest --tree $(CURDIR) --runtime go --super target/release/super --skip-list /dev/null
+	ztest --tree $(CURDIR) --super target/release/super --skip-list /dev/null
 
 # This enables a shortcut to run only the tests with TEST in their path, e.g.:
 #  make TEST=select1/ztests-1/q0.yaml
