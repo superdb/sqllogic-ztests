@@ -140,10 +140,9 @@ jobs:
         run: |
           cd sqllogic-ztests
           set +e
-          # Despite its name, "--runtime go" means to run each test with the
-          # --super binary. The empty skip list replaces the one for super's
-          # own tests. The progress count (e.g., "100/5130") is left out.
-          ../super/target/release/xtask ztest --tree . --runtime go \
+          # The empty skip list replaces the one for super's own tests. The
+          # progress count (e.g., "100/5130") is left out.
+          ../super/target/release/xtask ztest --tree . \
             --super ../super/target/release/super --skip-list /dev/null 2>&1 |
             tr '\r' '\n' | grep -v '^[0-9]*/[0-9]* $' | tee test-output.log
           runner_status=${PIPESTATUS[0]}
